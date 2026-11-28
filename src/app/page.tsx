@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAppState } from "@/context/AppStateContext";
 import PropertyCard from "@/components/Property/PropertyCard";
+import FeaturedPropertyRing3D from "@/components/Property/FeaturedPropertyRing3D";
 import { 
   Search, 
   MapPin, 
@@ -24,7 +25,9 @@ import {
   Home,
   Flame,
   Zap,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Sparkles,
+  LayoutGrid
 } from "lucide-react";
 
 const pakistanCities = [
@@ -62,6 +65,7 @@ export default function HomePage() {
   const [priceMax, setPriceMax] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isMobileSearchExpanded, setIsMobileSearchExpanded] = useState(false);
+  const [featuredViewMode, setFeaturedViewMode] = useState<"ring" | "grid">("ring");
 
   // Advanced filter states
   const [sector, setSector] = useState("");
@@ -600,35 +604,71 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* 3. FEATURED PROPERTIES (2nd Priority) */}
+      {/* 3. FEATURED PROPERTIES (2nd Priority) - Interactive 3D Showcase */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-b border-border-base/50">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
           <div className="space-y-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-gold bg-gold/10 px-3 py-1 rounded-full border border-gold/20">
               Verified Listings
             </span>
-            <h2 className="text-3xl font-black tracking-tight text-foreground mt-3">
-              Featured Properties
+            <h2 className="text-3xl font-black tracking-tight text-foreground mt-3 flex items-center flex-wrap gap-2.5">
+              <span>Featured Properties</span>
+              <span className="text-xs font-bold text-gold bg-gold/15 px-2.5 py-0.5 rounded-full border border-gold/30">
+                Interactive 3D Ring
+              </span>
             </h2>
             <p className="text-xs sm:text-sm text-muted-text">
               Top handpicked real estate investment opportunities currently on the market.
             </p>
           </div>
-          <Link
-            href="/properties"
-            className="group inline-flex items-center space-x-1 text-sm font-bold text-royal dark:text-white hover:text-gold dark:hover:text-gold transition-colors mt-4 sm:mt-0 shrink-0"
-          >
-            <span>See All Listings</span>
-            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-          </Link>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {/* View Toggle: 3D Ring View vs Grid View */}
+            <div className="flex items-center bg-muted-bg border border-border-base rounded-xl p-1 text-xs font-bold shadow-inner">
+              <button
+                type="button"
+                onClick={() => setFeaturedViewMode("ring")}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  featuredViewMode === "ring"
+                    ? "bg-gold text-slate-950 shadow-md font-extrabold"
+                    : "text-muted-text hover:text-foreground"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>3D Ring View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeaturedViewMode("grid")}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  featuredViewMode === "grid"
+                    ? "bg-gold text-slate-950 shadow-md font-extrabold"
+                    : "text-muted-text hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Grid View</span>
+              </button>
+            </div>
+
+            <Link
+              href="/properties"
+              className="group inline-flex items-center space-x-1 text-sm font-bold text-royal dark:text-white hover:text-gold dark:hover:text-gold transition-colors shrink-0"
+            >
+              <span>See All Listings</span>
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+            </Link>
+          </div>
         </div>
 
         {featuredProperties.length === 0 ? (
           <div className="p-10 border border-border-base rounded-2xl text-center text-muted-text bg-background/30">
             No featured properties found matching your selection.
           </div>
+        ) : featuredViewMode === "ring" ? (
+          <FeaturedPropertyRing3D properties={featuredProperties} />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 animate-in fade-in duration-300">
             {featuredProperties.map((prop) => (
               <PropertyCard key={prop.id} property={prop} />
             ))}
