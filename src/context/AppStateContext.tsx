@@ -176,6 +176,7 @@ interface AppStateContextProps {
   changeAdminPassword: (newPass: string) => void;
   setTheme: (theme: "light" | "dark") => void;
   addBlog: (blog: BlogPost) => void;
+  updateBlog: (blogId: string, updatedData: Partial<BlogPost>) => void;
   deleteBlog: (slug: string) => void;
   incrementViews: (id: string) => void;
 
@@ -1053,6 +1054,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     saveState("gem-blogs", updatedBlogs);
   };
 
+  const updateBlog = (blogId: string, updatedData: Partial<BlogPost>) => {
+    const updatedBlogs = blogs.map((b) => {
+      const match = (b as any).id === blogId || b.slug === blogId;
+      if (!match) return b;
+      return {
+        ...b,
+        ...updatedData,
+        slug: b.slug, // Preserve original slug and id so existing links and routes do not break
+      };
+    });
+    setBlogs(updatedBlogs);
+    saveState("gem-blogs", updatedBlogs);
+  };
+
   const deleteBlog = (slug: string) => {
     const updatedBlogs = blogs.filter((b) => b.slug !== slug);
     setBlogs(updatedBlogs);
@@ -1438,6 +1453,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         changeAdminPassword,
         setTheme,
         addBlog,
+        updateBlog,
         deleteBlog,
         incrementViews,
         agents,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams, usePathname } from "next/navigation";
 import { useAppState } from "@/context/AppStateContext";
 import { BlogPost } from "@/data/initialBlogs";
+import { sanitizeBlogContent } from "@/components/Dashboard/BlogRichTextEditor";
 import { 
   Search, 
   Calendar, 
@@ -76,7 +77,7 @@ function BlogArticleDetail({ post }: { post: BlogPost }) {
       <div className="prose prose-slate dark:prose-invert max-w-none text-xs sm:text-sm text-foreground/90 leading-relaxed space-y-6">
         <div 
           className="space-y-4"
-          dangerouslySetInnerHTML={{ __html: post.content }} 
+          dangerouslySetInnerHTML={{ __html: sanitizeBlogContent(post.content) }} 
         />
       </div>
 

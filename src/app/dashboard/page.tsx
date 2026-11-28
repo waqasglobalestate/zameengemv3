@@ -6,6 +6,7 @@ import { supabase } from "@/utils/supabaseClient";
 import { uploadPropertyMedia } from "@/utils/supabaseService";
 import PropertyCard from "@/components/Property/PropertyCard";
 import { BlogPost } from "@/data/initialBlogs";
+import BlogRichTextEditor from "@/components/Dashboard/BlogRichTextEditor";
 import AddPropertyWizard from "@/components/Property/AddPropertyWizard";
 import PropertyListingGenerator from "@/components/AI/PropertyListingGenerator";
 import CrmPortal from "@/components/Dashboard/CrmPortal";
@@ -41,7 +42,8 @@ import {
   ExternalLink,
   UploadCloud,
   X,
-  Loader2
+  Loader2,
+  Edit
 } from "lucide-react";
 
 export default function DashboardPortal() {
@@ -59,6 +61,7 @@ export default function DashboardPortal() {
     deleteProperty,
     removeSavedSearch,
     addBlog,
+    updateBlog,
     deleteBlog,
     isLoaded,
     users,
@@ -162,7 +165,9 @@ export default function DashboardPortal() {
 
   // Old form states cleaned up
 
-  // 2. Admin: Add Blog Form State
+  // 2. Admin: Add/Edit Blog Form State
+  const [editingBlogSlug, setEditingBlogSlug] = useState<string | null>(null);
+  const [blogSuccessMode, setBlogSuccessMode] = useState<"created" | "updated">("created");
   const [blogTitle, setBlogTitle] = useState("");
   const [blogExcerpt, setBlogExcerpt] = useState("");
   const [blogContent, setBlogContent] = useState("");
@@ -269,7 +274,34 @@ export default function DashboardPortal() {
 
   // Old form handlers cleaned up
 
-  // Handler: Add Blog
+  // Blog Edit / Cancel Handlers (Super Admin Only)
+  const handleStartEditBlog = (blog: BlogPost) => {
+    if (userSession.role !== "Admin") return;
+    setEditingBlogSlug(blog.slug);
+    setBlogTitle(blog.title);
+    setBlogExcerpt(blog.excerpt || "");
+    setBlogContent(blog.content || "");
+    setBlogCategory(blog.category);
+    setBlogTags(blog.tags ? blog.tags.join(", ") : "");
+    setBlogImagePreview(blog.image || "");
+    setBlogImageFile(null);
+    setBlogImageError("");
+    setActiveSubTab("writeblog");
+  };
+
+  const handleCancelEditBlog = () => {
+    setEditingBlogSlug(null);
+    setBlogTitle("");
+    setBlogExcerpt("");
+    setBlogContent("");
+    setBlogTags("");
+    setBlogImageFile(null);
+    setBlogImagePreview("");
+    setBlogImageError("");
+    setActiveSubTab("blogs");
+  };
+
+  // Handler: Add or Update Blog
   const handleAddBlogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!blogTitle || !blogContent) return;
@@ -298,28 +330,51 @@ export default function DashboardPortal() {
       }
     }
 
-    const slug = blogTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-    
-    // Estimate read time dynamically based on word count
-    const words = blogContent.trim().split(/\s+/).length;
+    // Extract raw text from HTML to accurately calculate read time and fallback excerpt
+    const textOnly = blogContent.replace(/<[^>]+>/g, " ").trim();
+    const words = textOnly.split(/\s+/).filter(Boolean).length;
     const readMinutes = Math.max(1, Math.ceil(words / 180));
     const readTime = `${readMinutes} min read`;
 
-    addBlog({
-      slug,
-      title: blogTitle,
-      excerpt: blogExcerpt || (blogContent.length > 140 ? blogContent.substring(0, 140) + "..." : blogContent),
-      content: `<p>${blogContent.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br/>")}</p>`,
-      category: blogCategory,
-      publishedAt: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      author: userSession.name || "Admin",
-      image: finalImageUrl || "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=600&q=80",
-      readTime,
-      tags: blogTags ? blogTags.split(",").map(t => t.trim()).filter(Boolean) : ["DHA", "Investment"]
-    });
+    // Ensure clean HTML formatting
+    const formattedContent = /<[a-z][\s\S]*>/i.test(blogContent)
+      ? blogContent
+      : `<p>${blogContent.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br/>")}</p>`;
+
+    const cleanExcerpt = blogExcerpt || (textOnly.length > 140 ? textOnly.substring(0, 140) + "..." : textOnly);
+    const tagsList = blogTags ? blogTags.split(",").map(t => t.trim()).filter(Boolean) : ["DHA", "Investment"];
+
+    if (editingBlogSlug) {
+      updateBlog(editingBlogSlug, {
+        title: blogTitle,
+        excerpt: cleanExcerpt,
+        content: formattedContent,
+        category: blogCategory,
+        image: finalImageUrl || "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=600&q=80",
+        readTime,
+        tags: tagsList
+      });
+      setBlogSuccessMode("updated");
+    } else {
+      const slug = blogTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+      addBlog({
+        slug,
+        title: blogTitle,
+        excerpt: cleanExcerpt,
+        content: formattedContent,
+        category: blogCategory,
+        publishedAt: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        author: userSession.name || "Admin",
+        image: finalImageUrl || "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=600&q=80",
+        readTime,
+        tags: tagsList
+      });
+      setBlogSuccessMode("created");
+    }
 
     setBlogImageUploading(false);
     setBlogSuccess(true);
+    setEditingBlogSlug(null);
     setBlogTitle("");
     setBlogExcerpt("");
     setBlogContent("");
@@ -1430,12 +1485,25 @@ export default function DashboardPortal() {
                         <td className="p-3">{b.category}</td>
                         <td className="p-3">{b.publishedAt}</td>
                         <td className="p-3 text-right">
-                          <button
-                            onClick={() => deleteBlog(b.slug)}
-                            className="text-red-500 hover:text-red-700 font-bold"
-                          >
-                            Delete
-                          </button>
+                          <div className="flex items-center justify-end space-x-3">
+                            {userSession.role === "Admin" && (
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditBlog(b)}
+                                className="text-royal dark:text-gold hover:underline font-bold inline-flex items-center space-x-1"
+                                title="Edit and republish this blog"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                            <button
+                              onClick={() => deleteBlog(b.slug)}
+                              className="text-red-500 hover:text-red-700 font-bold"
+                            >
+                              Delete
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1455,13 +1523,33 @@ export default function DashboardPortal() {
 
           {activeSubTab === "writeblog" && (
             <div className="rounded-xl border border-border-base p-6 bg-background/50 glass">
-              <h3 className="text-lg font-bold text-foreground mb-4">Write & Publish an Article</h3>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-bold text-foreground">
+                  {editingBlogSlug ? "Edit & Republish Article" : "Write & Publish an Article"}
+                </h3>
+                {editingBlogSlug && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditBlog}
+                    className="text-xs font-bold text-muted-text hover:text-foreground flex items-center space-x-1 px-3 py-1.5 rounded-lg border border-border-base bg-muted-bg transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Cancel Editing</span>
+                  </button>
+                )}
+              </div>
               
               {blogSuccess ? (
                 <div className="py-8 text-center space-y-3">
                   <div className="mx-auto w-12 h-12 bg-emerald-500/10 text-emerald-500 rounded-full flex items-center justify-center font-bold">✓</div>
-                  <h4 className="font-bold text-foreground">Blog Published Successfully!</h4>
-                  <p className="text-xs text-muted-text">The blog is synced and visible on the article hub.</p>
+                  <h4 className="font-bold text-foreground">
+                    {blogSuccessMode === "updated" ? "Blog Updated & Republished Successfully!" : "Blog Published Successfully!"}
+                  </h4>
+                  <p className="text-xs text-muted-text">
+                    {blogSuccessMode === "updated"
+                      ? "Your edits are saved and live across the article hub."
+                      : "The blog is synced and visible on the article hub."}
+                  </p>
                 </div>
               ) : (
                 <form onSubmit={handleAddBlogSubmit} className="space-y-4">
@@ -1560,11 +1648,10 @@ export default function DashboardPortal() {
 
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Article Content *</label>
-                    <textarea 
-                      required placeholder="Write article content details here..." 
-                      rows={5}
-                      value={blogContent} onChange={e => setBlogContent(e.target.value)}
-                      className="w-full text-xs rounded-lg border border-border-base px-3 py-2 bg-muted-bg outline-none resize-none"
+                    <BlogRichTextEditor 
+                      value={blogContent} 
+                      onChange={setBlogContent} 
+                      placeholder="Write, compose, and format your article with headers, lists, links, and custom styling..."
                     />
                   </div>
 
@@ -1577,20 +1664,31 @@ export default function DashboardPortal() {
                     />
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={blogImageUploading}
-                    className="px-6 py-2 bg-royal dark:bg-white text-white dark:text-royal font-bold text-xs rounded-lg disabled:opacity-50 flex items-center space-x-2"
-                  >
-                    {blogImageUploading ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Uploading & Publishing...</span>
-                      </>
-                    ) : (
-                      <span>Publish Blog Article</span>
+                  <div className="flex items-center space-x-3 pt-2">
+                    <button
+                      type="submit"
+                      disabled={blogImageUploading}
+                      className="px-6 py-2.5 bg-royal dark:bg-white text-white dark:text-royal font-bold text-xs rounded-lg disabled:opacity-50 flex items-center space-x-2 transition-all hover:opacity-95 shadow-md"
+                    >
+                      {blogImageUploading ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>{editingBlogSlug ? "Updating & Republishing..." : "Uploading & Publishing..."}</span>
+                        </>
+                      ) : (
+                        <span>{editingBlogSlug ? "Update & Republish Blog" : "Publish Blog Article"}</span>
+                      )}
+                    </button>
+                    {editingBlogSlug && (
+                      <button
+                        type="button"
+                        onClick={handleCancelEditBlog}
+                        className="px-4 py-2.5 bg-muted-bg border border-border-base text-muted-text hover:text-foreground font-bold text-xs rounded-lg transition-colors"
+                      >
+                        Cancel
+                      </button>
                     )}
-                  </button>
+                  </div>
                 </form>
               )}
             </div>
