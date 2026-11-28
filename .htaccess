@@ -29,6 +29,10 @@ Options -Indexes +FollowSymLinks
   RewriteCond %{REQUEST_URI} ^/properties/ [NC]
   RewriteRule ^properties/.*$ properties.html [L]
 
+  # Rewrite /blog/* sub-routes to blog.html so blog articles load instead of index.html fallback
+  RewriteCond %{REQUEST_URI} ^/blog/ [NC]
+  RewriteRule ^blog/.*$ blog.html [L]
+
   # Fallback to index.html ONLY for page navigation routes (exclude assets and files with extensions)
   RewriteCond %{REQUEST_URI} !\.(css|js|json|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ [NC]
   RewriteRule ^ index.html [L]

@@ -1,17 +1,20 @@
 "use client";
 
-import React from "react";
-import { useParams, useRouter } from "next/navigation";
+import React, { Suspense } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useAppState } from "@/context/AppStateContext";
 import Link from "next/link";
 import { ArrowLeft, Calendar, User, Clock, ShieldAlert, Tag, Share2 } from "lucide-react";
 
-export default function BlogDetailPage() {
+const DEFAULT_BLOG_IMAGE = "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80";
+
+function BlogDetailContent() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const { blogs, isLoaded } = useAppState();
 
-  const slug = params.slug as string;
+  const slug = (params?.slug as string) || searchParams?.get("slug") || "";
   const post = blogs.find((b) => b.slug === slug);
 
   if (!isLoaded) {
@@ -32,29 +35,31 @@ export default function BlogDetailPage() {
           onClick={() => router.push("/blog")}
           className="px-4 py-2 bg-royal text-white font-bold text-xs rounded-lg hover:bg-slate-800 transition-colors"
         >
-          Return to Blog Directory
+          ← Back to All Blogs
         </button>
       </div>
     );
   }
 
   return (
-    <article className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+    <article className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8 animate-in fade-in duration-300">
       
       {/* 1. Header Back link */}
       <div>
         <Link 
           href="/blog" 
-          className="inline-flex items-center space-x-1 text-xs font-bold text-muted-text hover:text-foreground mb-4"
+          className="inline-flex items-center space-x-1.5 text-xs font-bold text-muted-text hover:text-foreground mb-4 transition-colors group"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Blog Hub</span>
+          <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" />
+          <span>← Back to All Blogs</span>
         </Link>
 
         {/* Category tag */}
-        <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-gold bg-gold/10 px-2.5 py-1 rounded-full mb-3">
-          {post.category}
-        </span>
+        <div>
+          <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-gold bg-gold/10 px-2.5 py-1 rounded-full mb-3">
+            {post.category}
+          </span>
+        </div>
 
         {/* Title */}
         <h1 className="text-2xl sm:text-4xl font-black text-foreground tracking-tight leading-tight">
@@ -82,7 +87,7 @@ export default function BlogDetailPage() {
       <div className="relative aspect-video w-full rounded-2xl overflow-hidden shadow-lg border border-border-base bg-muted-bg">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img 
-          src={post.image} 
+          src={post.image || DEFAULT_BLOG_IMAGE} 
           alt={post.title} 
           className="w-full h-full object-cover"
         />
@@ -111,9 +116,12 @@ export default function BlogDetailPage() {
         </div>
 
         <button
+          type="button"
           onClick={() => {
-            navigator.clipboard.writeText(window.location.href);
-            alert("Share link copied to clipboard!");
+            if (typeof window !== "undefined") {
+              navigator.clipboard.writeText(window.location.href);
+              alert("Share link copied to clipboard!");
+            }
           }}
           className="inline-flex items-center space-x-1.5 text-xs font-bold text-muted-text hover:text-gold transition-colors"
         >
@@ -136,6 +144,31 @@ export default function BlogDetailPage() {
         </div>
       </div>
 
+      {/* 6. Bottom Navigation */}
+      <div className="pt-4">
+        <Link 
+          href="/blog" 
+          className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-muted-bg border border-border-base text-xs font-bold text-foreground hover:bg-muted-bg/80 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>← Back to All Blogs</span>
+        </Link>
+      </div>
+
     </article>
+  );
+}
+
+export default function BlogDetailPage() {
+  return (
+    <Suspense 
+      fallback={
+        <div className="max-w-4xl mx-auto px-4 py-20 text-center font-bold text-muted-text">
+          Loading article details...
+        </div>
+      }
+    >
+      <BlogDetailContent />
+    </Suspense>
   );
 }

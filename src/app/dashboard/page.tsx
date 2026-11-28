@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useAppState } from "@/context/AppStateContext";
 import { supabase } from "@/utils/supabaseClient";
+import { uploadPropertyMedia } from "@/utils/supabaseService";
 import PropertyCard from "@/components/Property/PropertyCard";
 import { BlogPost } from "@/data/initialBlogs";
 import AddPropertyWizard from "@/components/Property/AddPropertyWizard";
@@ -37,7 +38,10 @@ import {
   AlertTriangle,
   UserCheck,
   Ban,
-  ExternalLink
+  ExternalLink,
+  UploadCloud,
+  X,
+  Loader2
 } from "lucide-react";
 
 export default function DashboardPortal() {
@@ -164,7 +168,43 @@ export default function DashboardPortal() {
   const [blogContent, setBlogContent] = useState("");
   const [blogCategory, setBlogCategory] = useState<BlogPost["category"]>("DHA Bahawalpur Updates");
   const [blogTags, setBlogTags] = useState("");
+  const [blogImageFile, setBlogImageFile] = useState<File | null>(null);
+  const [blogImagePreview, setBlogImagePreview] = useState("");
+  const [blogImageUploading, setBlogImageUploading] = useState(false);
+  const [blogImageError, setBlogImageError] = useState("");
   const [blogSuccess, setBlogSuccess] = useState(false);
+
+  // Cover image input handler
+  const handleBlogImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validTypes = ["image/jpeg", "image/png", "image/webp", "image/jpg"];
+    if (!validTypes.includes(file.type)) {
+      setBlogImageError("Please select a valid image file (JPG, PNG, or WebP).");
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setBlogImageError("Image size must be under 10MB.");
+      return;
+    }
+
+    setBlogImageError("");
+    setBlogImageFile(file);
+
+    const reader = new FileReader();
+    reader.onload = (uploadEvent) => {
+      setBlogImagePreview(uploadEvent.target?.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleClearBlogImage = () => {
+    setBlogImageFile(null);
+    setBlogImagePreview("");
+    setBlogImageError("");
+  };
 
   // Reset Sub-tab when role changes, preserving target tabs if specified in query params
   useEffect(() => {
@@ -230,30 +270,62 @@ export default function DashboardPortal() {
   // Old form handlers cleaned up
 
   // Handler: Add Blog
-  const handleAddBlogSubmit = (e: React.FormEvent) => {
+  const handleAddBlogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!blogTitle || !blogContent) return;
 
+    if (!blogImageFile && !blogImagePreview) {
+      setBlogImageError("Please upload a cover image for the blog post.");
+      return;
+    }
+
+    setBlogImageUploading(true);
+    setBlogImageError("");
+
+    let finalImageUrl = blogImagePreview;
+
+    if (blogImageFile) {
+      try {
+        const fileExt = blogImageFile.name.split(".").pop() || "jpg";
+        const cleanSlug = blogTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+        const storagePath = `blogs/${Date.now()}_${cleanSlug}.${fileExt}`;
+        const publicUrl = await uploadPropertyMedia(blogImageFile, storagePath);
+        if (publicUrl) {
+          finalImageUrl = publicUrl;
+        }
+      } catch (err) {
+        console.warn("Could not upload blog image to Supabase Storage, using preview data:", err);
+      }
+    }
+
     const slug = blogTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
     
+    // Estimate read time dynamically based on word count
+    const words = blogContent.trim().split(/\s+/).length;
+    const readMinutes = Math.max(1, Math.ceil(words / 180));
+    const readTime = `${readMinutes} min read`;
+
     addBlog({
       slug,
       title: blogTitle,
-      excerpt: blogExcerpt || blogContent.substring(0, 120) + "...",
-      content: `<p>${blogContent}</p>`,
+      excerpt: blogExcerpt || (blogContent.length > 140 ? blogContent.substring(0, 140) + "..." : blogContent),
+      content: `<p>${blogContent.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br/>")}</p>`,
       category: blogCategory,
       publishedAt: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      author: userSession.name,
-      image: "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=600&q=80",
-      readTime: "4 min read",
-      tags: blogTags ? blogTags.split(",").map(t => t.trim()) : ["DHA", "Investment"]
+      author: userSession.name || "Admin",
+      image: finalImageUrl || "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=600&q=80",
+      readTime,
+      tags: blogTags ? blogTags.split(",").map(t => t.trim()).filter(Boolean) : ["DHA", "Investment"]
     });
 
+    setBlogImageUploading(false);
     setBlogSuccess(true);
     setBlogTitle("");
     setBlogExcerpt("");
     setBlogContent("");
     setBlogTags("");
+    setBlogImageFile(null);
+    setBlogImagePreview("");
 
     setTimeout(() => {
       setBlogSuccess(false);
@@ -1327,7 +1399,7 @@ export default function DashboardPortal() {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-muted-bg border-b border-border-base font-bold text-muted-text uppercase">
-                      <th className="p-3">Title</th>
+                      <th className="p-3">Cover & Title</th>
                       <th className="p-3">Category</th>
                       <th className="p-3">Published At</th>
                       <th className="p-3 text-right">Action</th>
@@ -1336,7 +1408,25 @@ export default function DashboardPortal() {
                   <tbody>
                     {blogs.map(b => (
                       <tr key={b.slug} className="border-b border-border-base hover:bg-muted-bg/30">
-                        <td className="p-3 font-bold text-foreground">{b.title}</td>
+                        <td className="p-3 font-bold text-foreground">
+                          <div className="flex items-center space-x-3">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img 
+                              src={b.image || "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=120&q=80"} 
+                              alt="" 
+                              className="w-10 h-8 rounded-md object-cover border border-border-base shrink-0 bg-muted-bg"
+                            />
+                            <a 
+                              href={`/blog?slug=${b.slug}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hover:text-gold transition-colors inline-flex items-center gap-1.5"
+                            >
+                              <span>{b.title}</span>
+                              <ExternalLink className="w-3 h-3 text-muted-text" />
+                            </a>
+                          </div>
+                        </td>
                         <td className="p-3">{b.category}</td>
                         <td className="p-3">{b.publishedAt}</td>
                         <td className="p-3 text-right">
@@ -1377,7 +1467,7 @@ export default function DashboardPortal() {
                 <form onSubmit={handleAddBlogSubmit} className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Article Title</label>
+                      <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Article Title *</label>
                       <input 
                         type="text" required placeholder="e.g. DHA Bahawalpur Sector B Block Maps" 
                         value={blogTitle} onChange={e => setBlogTitle(e.target.value)}
@@ -1385,7 +1475,7 @@ export default function DashboardPortal() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Category</label>
+                      <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Category *</label>
                       <select 
                         value={blogCategory} onChange={e => setBlogCategory(e.target.value as BlogPost["category"])}
                         className="w-full text-xs rounded-lg border border-border-base px-2 py-2.5 bg-muted-bg outline-none font-bold"
@@ -1399,6 +1489,66 @@ export default function DashboardPortal() {
                     </div>
                   </div>
 
+                  {/* Blog Cover Image Upload & Live Preview */}
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">
+                      Blog Cover Image * <span className="text-[9px] font-normal lowercase">(JPG, PNG, WebP)</span>
+                    </label>
+
+                    {blogImagePreview ? (
+                      <div className="relative rounded-xl border border-border-base overflow-hidden bg-muted-bg max-w-md group">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img 
+                          src={blogImagePreview} 
+                          alt="Cover preview" 
+                          className="w-full h-44 object-cover"
+                        />
+                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                          <label className="px-3 py-1.5 bg-white text-slate-900 rounded-lg text-xs font-bold cursor-pointer hover:bg-slate-100 transition-colors">
+                            Change Image
+                            <input 
+                              type="file" 
+                              accept="image/jpeg,image/png,image/webp,image/jpg" 
+                              onChange={handleBlogImageChange}
+                              className="hidden" 
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={handleClearBlogImage}
+                            className="p-1.5 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                            title="Remove image"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="p-2 bg-muted-bg/95 border-t border-border-base flex items-center justify-between text-[10px] text-muted-text">
+                          <span className="truncate max-w-[200px] font-medium">{blogImageFile ? blogImageFile.name : "Cover Image"}</span>
+                          <span className="text-emerald-500 font-bold">Image selected ✓</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <label className="flex flex-col items-center justify-center border-2 border-dashed border-border-base hover:border-gold/50 rounded-xl p-6 cursor-pointer bg-muted-bg/30 hover:bg-muted-bg/50 transition-all text-center">
+                        <UploadCloud className="w-8 h-8 text-gold mb-2" />
+                        <span className="text-xs font-bold text-foreground">Click to upload blog cover image</span>
+                        <span className="text-[10px] text-muted-text mt-1">Recommended: 1200x630 (16:9 ratio) • JPG, PNG, or WebP up to 10MB</span>
+                        <input 
+                          type="file" 
+                          accept="image/jpeg,image/png,image/webp,image/jpg" 
+                          onChange={handleBlogImageChange}
+                          className="hidden" 
+                        />
+                      </label>
+                    )}
+
+                    {blogImageError && (
+                      <p className="text-[11px] font-semibold text-red-500 mt-1.5 flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{blogImageError}</span>
+                      </p>
+                    )}
+                  </div>
+
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Excerpt Summary</label>
                     <input 
@@ -1409,7 +1559,7 @@ export default function DashboardPortal() {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Article Content</label>
+                    <label className="block text-[10px] font-bold uppercase text-muted-text mb-1">Article Content *</label>
                     <textarea 
                       required placeholder="Write article content details here..." 
                       rows={5}
@@ -1429,9 +1579,17 @@ export default function DashboardPortal() {
 
                   <button
                     type="submit"
-                    className="px-6 py-2 bg-royal dark:bg-white text-white dark:text-royal font-bold text-xs rounded-lg"
+                    disabled={blogImageUploading}
+                    className="px-6 py-2 bg-royal dark:bg-white text-white dark:text-royal font-bold text-xs rounded-lg disabled:opacity-50 flex items-center space-x-2"
                   >
-                    Publish Blog Article
+                    {blogImageUploading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Uploading & Publishing...</span>
+                      </>
+                    ) : (
+                      <span>Publish Blog Article</span>
+                    )}
                   </button>
                 </form>
               )}
